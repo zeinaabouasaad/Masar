@@ -10,6 +10,7 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -220,6 +221,48 @@
 </head>
 <body data-theme="violet">
 
+  <!-- ==================== AUTH SCREEN (LOGIN / SIGNUP) ==================== -->
+  <div id="auth-screen" class="fixed inset-0 z-[100] flex items-center justify-center p-4" style="background: var(--bg);">
+    <div class="modal-box card w-full max-w-sm p-7 space-y-5">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 mx-auto rounded-2xl grad-bg flex items-center justify-center text-white text-2xl shadow-md">✨</div>
+        <h1 class="text-2xl font-extrabold grad-text">مَسار</h1>
+        <p class="text-xs font-medium" style="color: var(--muted);">بلانرك اليومي البسيط ولوحة رؤيتك</p>
+      </div>
+
+      <!-- Mode Switch -->
+      <div class="p-1 rounded-2xl flex gap-1" style="background: var(--soft);">
+        <button type="button" id="auth-tab-login" class="flex-1 py-2 rounded-xl text-xs font-bold grad-bg text-white transition">تسجيل الدخول</button>
+        <button type="button" id="auth-tab-signup" class="flex-1 py-2 rounded-xl text-xs font-bold transition" style="color: var(--muted);">حساب جديد</button>
+      </div>
+
+      <form id="auth-form" class="space-y-3">
+        <input type="email" id="auth-email" required placeholder="البريد الإلكتروني" class="w-full rounded-2xl px-4 py-3 text-sm" dir="ltr" style="text-align: right;">
+        <input type="password" id="auth-password" required minlength="6" placeholder="كلمة المرور (6 أحرف على الأقل)" class="w-full rounded-2xl px-4 py-3 text-sm" dir="ltr" style="text-align: right;">
+        <p id="auth-msg" class="hidden text-xs font-bold text-center px-3 py-2 rounded-xl" style="background: var(--soft); color: var(--accent);"></p>
+        <button type="submit" id="auth-submit-btn" class="w-full grad-bg text-white py-3 rounded-2xl text-sm font-extrabold shadow-md hover:opacity-95 transition">دخول</button>
+      </form>
+
+      <p class="text-[11px] text-center leading-relaxed" style="color: var(--muted);">بياناتك ومهامك محفوظة بأمان ومتزامنة على السحابة ☁️</p>
+    </div>
+  </div>
+
+  <!-- ==================== SUBSCRIPTION GATE SCREEN ==================== -->
+  <div id="sub-gate-screen" class="fixed inset-0 z-[95] hidden items-center justify-center p-4" style="background: var(--bg);">
+    <div class="modal-box card w-full max-w-sm p-7 text-center space-y-4">
+      <div class="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center text-2xl" style="background: var(--soft);">🔒</div>
+      <h2 class="text-xl font-extrabold">حسابك بانتظار التفعيل ✨</h2>
+      <p class="text-xs leading-relaxed" style="color: var(--muted);">
+        تم تسجيل دخولك بنجاح! أرسلي بريدك الإلكتروني التالي لصاحبة البلانر لتفعيل اشتراكك بعد إتمام الدفع:
+      </p>
+      <div id="sub-gate-email" class="text-xs font-bold px-3 py-2.5 rounded-xl num break-all" style="background: var(--soft); color: var(--primary);"></div>
+      <div class="flex flex-col gap-2 pt-1">
+        <button type="button" id="sub-recheck-btn" class="w-full grad-bg text-white py-3 rounded-2xl text-sm font-bold shadow">تحقّق من التفعيل الآن 🔄</button>
+        <button type="button" id="sub-logout-btn" class="w-full py-2.5 rounded-2xl text-xs font-bold" style="background: var(--soft); color: var(--muted);">تسجيل الخروج</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Soft Container -->
   <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-5 pb-24">
 
@@ -244,6 +287,8 @@
         <button type="button" data-theme-set="peach" title="بحر هادئ" class="w-5 h-5 rounded-full border border-black/10 transition hover:scale-125" style="background: linear-gradient(135deg,#2D5A7B,#5C9A96);"></button>
         <button type="button" data-theme-set="mint" title="خزامى ناعم" class="w-5 h-5 rounded-full border border-black/10 transition hover:scale-125" style="background: linear-gradient(135deg,#5D4B7A,#B87B94);"></button>
         <button type="button" data-theme-set="night" title="سكون الليل" class="w-5 h-5 rounded-full border border-white/20 transition hover:scale-125" style="background: linear-gradient(135deg,#1F2220,#7FA898);"></button>
+        <span class="w-px h-4 mx-1" style="background: var(--line);"></span>
+        <button type="button" id="logout-btn" title="تسجيل الخروج" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full transition hover:opacity-80" style="color: var(--muted);">خروج</button>
       </div>
     </header>
 
@@ -695,8 +740,179 @@
       } catch (e) {}
       return JSON.parse(JSON.stringify(DEFAULT));
     }
+    // ==================== SUPABASE CONFIG & CLOUD SYNC ====================
+    const SUPABASE_URL = 'https://sspzmoqbytaszsglusop.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_yvsFn0Iibh0r1VCS0kEw7w_LYzuwON5';
+    let sb = null;
+    try {
+      if (window.supabase && typeof window.supabase.createClient === 'function') {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      }
+    } catch (e) {}
+
+    let currentUser = null;
+    let syncTimer = null;
+    let authMode = 'login';
+
     function save() {
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+      if (sb && currentUser) {
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(async () => {
+          try {
+            await sb.from('planner_data').upsert({
+              user_id: currentUser.id,
+              data: state,
+              updated_at: new Date().toISOString()
+            });
+          } catch (e) {}
+        }, 700);
+      }
+    }
+
+    function showAuthMsg(text, isError = true) {
+      const el = document.getElementById('auth-msg');
+      el.textContent = text;
+      el.style.color = isError ? '#b91c1c' : 'var(--primary)';
+      el.classList.remove('hidden');
+    }
+
+    function setScreens(mode) {
+      const auth = document.getElementById('auth-screen');
+      const gate = document.getElementById('sub-gate-screen');
+      const logoutBtn = document.getElementById('logout-btn');
+      auth.classList.toggle('hidden', mode !== 'auth');
+      auth.classList.toggle('flex', mode === 'auth');
+      gate.classList.toggle('hidden', mode !== 'gate');
+      gate.classList.toggle('flex', mode === 'gate');
+      logoutBtn.classList.toggle('hidden', mode !== 'app');
+    }
+
+    async function verifySubscriptionAndLoad(user) {
+      currentUser = user;
+      if (!sb) { setScreens('auth'); return; }
+      try {
+        const { data: prof, error: pErr } = await sb
+          .from('profiles')
+          .select('is_subscribed, plan_end')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (pErr) throw pErr;
+
+        const now = new Date();
+        const notExpired = !prof || !prof.plan_end || new Date(prof.plan_end) > now;
+        const active = prof && prof.is_subscribed === true && notExpired;
+
+        if (!active) {
+          document.getElementById('sub-gate-email').textContent = user.email || '';
+          setScreens('gate');
+          return;
+        }
+
+        // Load cloud planner data
+        const { data: row } = await sb
+          .from('planner_data')
+          .select('data')
+          .eq('user_id', user.id)
+          .maybeSingle();
+
+        if (row && row.data && typeof row.data === 'object' && Object.keys(row.data).length > 0) {
+          state = { ...JSON.parse(JSON.stringify(DEFAULT)), ...row.data };
+          try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+        }
+
+        document.body.setAttribute('data-theme', state.theme || 'violet');
+        setScreens('app');
+        render();
+        showWelcome();
+        toast('تمت مزامنة بياناتك من السحابة ☁️');
+      } catch (e) {
+        setScreens('gate');
+        document.getElementById('sub-gate-email').textContent = (user.email || '') + ' (تعذّر التحقق مؤقتاً)';
+      }
+    }
+
+    function initAuth() {
+      const loginTab = document.getElementById('auth-tab-login');
+      const signupTab = document.getElementById('auth-tab-signup');
+      const submitBtn = document.getElementById('auth-submit-btn');
+
+      loginTab.onclick = () => {
+        authMode = 'login';
+        loginTab.classList.add('grad-bg', 'text-white'); loginTab.style.color = '#fff';
+        signupTab.classList.remove('grad-bg', 'text-white'); signupTab.style.color = 'var(--muted)';
+        submitBtn.textContent = 'دخول';
+        document.getElementById('auth-msg').classList.add('hidden');
+      };
+      signupTab.onclick = () => {
+        authMode = 'signup';
+        signupTab.classList.add('grad-bg', 'text-white'); signupTab.style.color = '#fff';
+        loginTab.classList.remove('grad-bg', 'text-white'); loginTab.style.color = 'var(--muted)';
+        submitBtn.textContent = 'إنشاء حساب جديد';
+        document.getElementById('auth-msg').classList.add('hidden');
+      };
+
+      document.getElementById('auth-form').onsubmit = async e => {
+        e.preventDefault();
+        if (!sb) { showAuthMsg('تعذّر الاتصال بخدمة الحسابات. تحقق من الإنترنت.'); return; }
+        const email = document.getElementById('auth-email').value.trim();
+        const password = document.getElementById('auth-password').value;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'جارٍ التحقق...';
+        try {
+          if (authMode === 'login') {
+            const { data, error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) {
+              showAuthMsg('البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+            } else if (data && data.user) {
+              await verifySubscriptionAndLoad(data.user);
+            }
+          } else {
+            const { data, error } = await sb.auth.signUp({ email, password });
+            if (error) {
+              showAuthMsg(error.message.includes('already') ? 'هذا البريد مسجّل مسبقاً، سجّلي الدخول.' : 'تعذّر إنشاء الحساب: ' + error.message);
+            } else if (data && data.session && data.user) {
+              await verifySubscriptionAndLoad(data.user);
+            } else {
+              showAuthMsg('تم إنشاء حسابك! تحقّقي من بريدك الإلكتروني لتأكيد الحساب ثم سجّلي الدخول.', false);
+            }
+          }
+        } catch (err) {
+          showAuthMsg('حدث خطأ في الاتصال. حاولي مرة أخرى.');
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = authMode === 'login' ? 'دخول' : 'إنشاء حساب جديد';
+        }
+      };
+
+      document.getElementById('sub-recheck-btn').onclick = async () => {
+        if (currentUser) {
+          toast('جارٍ التحقق من التفعيل...');
+          await verifySubscriptionAndLoad(currentUser);
+        }
+      };
+
+      async function doSignOut() {
+        try { if (sb) await sb.auth.signOut(); } catch (e) {}
+        currentUser = null;
+        setScreens('auth');
+      }
+      document.getElementById('sub-logout-btn').onclick = doSignOut;
+      document.getElementById('logout-btn').onclick = doSignOut;
+
+      // Auto-restore existing session on load
+      if (sb) {
+        sb.auth.getSession().then(({ data }) => {
+          if (data && data.session && data.session.user) {
+            verifySubscriptionAndLoad(data.session.user);
+          } else {
+            setScreens('auth');
+          }
+        }).catch(() => setScreens('auth'));
+      } else {
+        setScreens('auth');
+      }
     }
     function uid(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
     function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -1569,7 +1785,7 @@
       bindEvents();
       updateTimerUI();
       render();
-      showWelcome();
+      initAuth();
     });
   </script>
 </body>
