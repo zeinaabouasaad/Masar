@@ -2386,6 +2386,7 @@
       renderVision();
       renderJars();
       renderFaith();
+      if (typeof renderVbBoardSelect === 'function') { renderVbBoardSelect(); renderVbStage(); }
       renderSummary();
     }
 
@@ -3247,7 +3248,7 @@
       { id: 'dreams', ar: 'الأمنيات', en: 'Dreams' }
     ];
 
-    // Verified Unsplash Photography URLs (CORS-enabled with crossOrigin="anonymous")
+    // Verified Unsplash Photography URLs (CORS-enabled with)
     const VB_LIBRARY = [
       { id: 'c1', cat: 'career', tags: 'عمل مكتب لابتوب مشروع نجاح career business laptop office work', url: 'https://images.unsplash.com/photo-1486312338219-ce68d2c6f44d?auto=format&fit=crop&w=900&q=85', ar: 'مكتب عمل عصري', en: 'Modern Workspace' },
       { id: 'c2', cat: 'career', tags: 'قهوة لابتوب تركيز إنجاز شغل desk coffee focus productivity', url: 'https://images.unsplash.com/photo-1499750310107-5fef28a66643?auto=format&fit=crop&w=900&q=85', ar: 'جلسة تركيز وإنجاز', en: 'Deep Work Desk' },
@@ -3518,6 +3519,7 @@
       }
 
       // Render items
+      if (!Array.isArray(board.items)) board.items = [];
       stage.innerHTML = board.safeMargin ? '<div class="vb-safe-margin" id="vb-safe-margin"></div>' : '';
       board.items.forEach(item => {
         const el = document.createElement('div');
@@ -3534,9 +3536,12 @@
           if (item.frame === 'polaroid') el.classList.add('vb-frame-polaroid');
           const img = document.createElement('img');
           img.src = item.src;
-          img.crossOrigin = 'anonymous';
           img.className = 'vb-item-img ' + (item.frame === 'polaroid' ? '' : frameCls);
           img.draggable = false;
+          img.onerror = () => {
+            img.style.display = 'none';
+            el.style.background = 'linear-gradient(135deg, var(--soft), var(--line))';
+          };
           el.appendChild(img);
         } else {
           const box = document.createElement('div');
@@ -3720,7 +3725,7 @@
       }
       gridEl.innerHTML = filtered.map(img => `
         <button type="button" data-addlib="${img.id}" class="group relative rounded-xl overflow-hidden border aspect-square transition hover:scale-[1.03]" style="border-color: var(--line); background: var(--soft);">
-          <img src="${img.url}" crossOrigin="anonymous" loading="lazy" alt="${img.ar}" class="w-full h-full object-cover">
+          <img src="${img.url}" loading="lazy" alt="${img.ar}" class="w-full h-full object-cover">
           <span class="absolute inset-x-0 bottom-0 bg-black/55 text-white text-[9px] font-bold py-0.5 px-1 truncate">${st.lang === 'ar' ? img.ar : img.en}</span>
         </button>
       `).join('');
@@ -3767,7 +3772,7 @@
         </div>
         <div class="text-[11px] font-extrabold" style="color: var(--muted);">${st.lang === 'ar' ? 'صور مناسبة لهدفك (اضغطي للإضافة):' : 'Recommended photos:'}</div>
         <div class="grid grid-cols-3 gap-2">
-          ${imgs.map(i => `<button type="button" data-aiimg="${i.id}" class="rounded-xl overflow-hidden border aspect-square" style="border-color: var(--line);"><img src="${i.url}" crossOrigin="anonymous" class="w-full h-full object-cover"></button>`).join('')}
+          ${imgs.map(i => `<button type="button" data-aiimg="${i.id}" class="rounded-xl overflow-hidden border aspect-square" style="border-color: var(--line);"><img src="${i.url}" class="w-full h-full object-cover"></button>`).join('')}
         </div>
       `;
       const addQ = document.getElementById('vb-ai-add-quote');
@@ -3811,7 +3816,6 @@
       } catch (e) {
         return new Promise((resolve) => {
           const img = new Image();
-          img.crossOrigin = 'anonymous';
           img.onload = () => resolve(img);
           img.onerror = () => resolve(null);
           img.src = src;
