@@ -1463,11 +1463,20 @@
     let sb = null;
     try {
       if (window.supabase && typeof window.supabase.createClient === 'function') {
-        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true,
+            storage: window.localStorage,
+            storageKey: 'masar-auth-session-v1'
+          }
+        });
       }
     } catch (e) {}
 
     let currentUser = null;
+        try { localStorage.removeItem('masar_last_session_user'); } catch (e) {}
     let syncTimer = null;
     let authMode = 'login';
 
@@ -1791,7 +1800,12 @@
       };
 
       if (sb && sb.auth && typeof sb.auth.onAuthStateChange === 'function') {
-        sb.auth.onAuthStateChange(event => {
+        sb.auth.onAuthStateChange((event, session) => {
+          if (session && session.user) {
+            try { localStorage.setItem('masar_last_session_user', JSON.stringify({ id: session.user.id, email: session.user.email })); } catch (e) {}
+          } else if (event === 'SIGNED_OUT') {
+            try { localStorage.removeItem('masar_last_session_user'); } catch (e) {}
+          }
           if (event === 'PASSWORD_RECOVERY') {
             document.getElementById('auth-screen').classList.add('hidden');
             document.getElementById('reset-pw-screen').classList.remove('hidden');
@@ -1800,15 +1814,40 @@
         });
       }
 
-      // Auto-restore existing session on load
+      // Auto-restore existing session on load (stays logged in reliably!)
+      const cachedAuthRaw = (() => { try { return localStorage.getItem('masar_last_session_user'); } catch (e) { return null; } })();
+      const cachedUser = cachedAuthRaw ? (() => { try { return JSON.parse(cachedAuthRaw); } catch (e) { return null; } })() : null;
+
       if (sb) {
         sb.auth.getSession().then(({ data }) => {
           if (data && data.session && data.session.user) {
+            try { localStorage.setItem('masar_last_session_user', JSON.stringify({ id: data.session.user.id, email: data.session.user.email })); } catch (e) {}
             verifySubscriptionAndLoad(data.session.user);
+          } else if (cachedUser && cachedUser.id) {
+            // Try gentle refresh once before logging out (handles slow VPN / brief offline)
+            sb.auth.refreshSession().then(({ data: rData }) => {
+              if (rData && rData.session && rData.session.user) {
+                verifySubscriptionAndLoad(rData.session.user);
+              } else {
+                setScreens('auth');
+              }
+            }).catch(() => {
+              currentUser = cachedUser;
+              setScreens('app');
+              render();
+            });
           } else {
             setScreens('auth');
           }
-        }).catch(() => setScreens('auth'));
+        }).catch(() => {
+          if (cachedUser && cachedUser.id) {
+            currentUser = cachedUser;
+            setScreens('app');
+            render();
+          } else {
+            setScreens('auth');
+          }
+        });
       } else {
         setScreens('auth');
       }
@@ -3389,6 +3428,11 @@
 
     let vbSelectedId = null;
     let vbActiveCat = 'all';
+    let vbSaveTimer = null;
+    function saveVbDebounced() {
+      clearTimeout(vbSaveTimer);
+      vbSaveTimer = setTimeout(() => { save(); }, 350);
+    }
     let vbDragState = null;
     let vbUndoStack = [];
     let vbRedoStack = [];
@@ -4106,17 +4150,32 @@
         vbSelectedId = null; save(); renderVbStage(); toast(`تم تطبيق قالب ${key} ✨`);
       };
       document.getElementById('vb-bg-color').addEventListener('input', (e) => {
-        getActiveVbBoard().bg = e.target.value; save(); renderVbStage();
+        const val = e.target.value;
+        getActiveVbBoard().bg = val;
+        const stg = document.getElementById('vb-stage');
+        if (stg) stg.style.background = val;
+        saveVbDebounced();
       });
 
-      // Inspector controls
+      // Inspector controls (60fps direct DOM update — ZERO freezing on mobile!)
       document.getElementById('vb-prop-width').addEventListener('input', (e) => {
         const item = getActiveVbBoard().items.find(x => x.id === vbSelectedId);
-        if (item) { item.w = Number(e.target.value); save(); renderVbStage(); }
+        if (!item) return;
+        const newW = Number(e.target.value);
+        const ratio = item.w > 0 ? (item.h / item.w) : 0.72;
+        item.w = newW;
+        if (item.type === 'image') item.h = Math.max(5, Math.min(85, Math.round(newW * ratio * 10) / 10));
+        const el = document.querySelector(`[data-vbid="${item.id}"]`);
+        if (el) { el.style.width = item.w + '%'; if (item.type === 'image') el.style.height = item.h + '%'; }
+        saveVbDebounced();
       });
       document.getElementById('vb-prop-rotate').addEventListener('input', (e) => {
         const item = getActiveVbBoard().items.find(x => x.id === vbSelectedId);
-        if (item) { item.r = Number(e.target.value); save(); renderVbStage(); }
+        if (!item) return;
+        item.r = Number(e.target.value);
+        const el = document.querySelector(`[data-vbid="${item.id}"]`);
+        if (el) el.style.transform = `rotate(${item.r}deg)`;
+        saveVbDebounced();
       });
       document.getElementById('vb-prop-frame').onchange = (e) => {
         const item = getActiveVbBoard().items.find(x => x.id === vbSelectedId);
@@ -4124,7 +4183,11 @@
       };
       document.getElementById('vb-prop-text').addEventListener('input', (e) => {
         const item = getActiveVbBoard().items.find(x => x.id === vbSelectedId);
-        if (item) { item.text = e.target.value; save(); renderVbStage(); }
+        if (!item) return;
+        item.text = e.target.value;
+        const box = document.querySelector(`[data-vbid="${item.id}"] .vb-text-box`);
+        if (box) box.textContent = item.text;
+        saveVbDebounced();
       });
       document.getElementById('vb-prop-font').onchange = (e) => {
         const item = getActiveVbBoard().items.find(x => x.id === vbSelectedId);
@@ -4132,7 +4195,11 @@
       };
       document.getElementById('vb-prop-color').addEventListener('input', (e) => {
         const item = getActiveVbBoard().items.find(x => x.id === vbSelectedId);
-        if (item) { item.color = e.target.value; save(); renderVbStage(); }
+        if (!item) return;
+        item.color = e.target.value;
+        const box = document.querySelector(`[data-vbid="${item.id}"] .vb-text-box`);
+        if (box) box.style.color = item.color;
+        saveVbDebounced();
       });
       document.getElementById('vb-prop-textbg').onchange = (e) => {
         const item = getActiveVbBoard().items.find(x => x.id === vbSelectedId);
@@ -4201,13 +4268,13 @@
               const img = new Image();
               img.onload = () => {
                 try {
-                  const maxD = 1000;
+                  const maxD = 720;
                   const s = Math.min(1, maxD / Math.max(img.width, img.height));
                   const c = document.createElement('canvas');
                   c.width = Math.round(img.width * s);
                   c.height = Math.round(img.height * s);
                   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                  addVbImage(c.toDataURL('image/jpeg', 0.84), file.name);
+                  addVbImage(c.toDataURL('image/jpeg', 0.76), file.name);
                 } catch (_) {
                   addVbImage(rawUrl, file.name);
                 }
